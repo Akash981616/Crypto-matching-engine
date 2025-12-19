@@ -76,6 +76,7 @@ export class MatchingEngineService {
     // Keep matching until order is filled or no more liquidity
     while (remainingQuantity > 0) {
       const matchingOrder = orderBook.getMatchingOrder(order.side);
+      console.log("Filling_the_order", orderBook);
 
       if (!matchingOrder) {
         // No liquidity available
@@ -91,6 +92,9 @@ export class MatchingEngineService {
 
       // Execute trade
       const tradeResult = await this.executeTrade(order, matchingOrder, orderBook);
+
+      this.logger.debug("tradeResult", tradeResult);
+
       trades.push(tradeResult);
 
       remainingQuantity -= Number(tradeResult.trade.quantity);
@@ -189,23 +193,40 @@ export class MatchingEngineService {
     await queryRunner.startTransaction();
 
     try {
+      console.log("takeOrder", { takerOrder }, "makerOrder", { makerOrder }, "orderBook", { orderBook });
       // Determine trade quantity (minimum of both orders' remaining quantities)
       const takerRemaining = Number(takerOrder.quantity) - Number(takerOrder.filledQuantity);
+      this.logger.debug("takerRemaining", takerRemaining);
       const makerRemaining = Number(makerOrder.quantity) - Number(makerOrder.filledQuantity);
+      this.logger.debug("makerRemaining", makerRemaining);
+
       const tradeQuantity = Math.min(takerRemaining, makerRemaining);
+
+      this.logger.debug("tradeQuantity", tradeQuantity);
 
       // Trade price is always the maker's price (price-time priority)
       const tradePrice = Number(makerOrder.price);
+      this.logger.debug("tradePrice", tradePrice);
 
       // Determine buyer and seller
       const isTakerBuyer = takerOrder.side === OrderSide.BUY;
+      this.logger.debug("isTakerBuyer", isTakerBuyer);
+
       const buyOrder = isTakerBuyer ? takerOrder : makerOrder;
+      this.logger.debug("buyOrder", buyOrder);
+
       const sellOrder = isTakerBuyer ? makerOrder : takerOrder;
+      this.logger.debug("sellOrder", sellOrder);
 
       // Calculate fees
       const tradeValue = tradeQuantity * tradePrice;
+      this.logger.debug("tradeValue", tradeValue);
+
       const takerFee = tradeValue * this.TAKER_FEE;
+      this.logger.debug("takerFee", takerFee);
+
       const makerFee = tradeValue * this.MAKER_FEE;
+      this.logger.debug("makerFee", makerFee);
 
       // Create trade record
       const trade = this.tradeRepository.create({
@@ -219,12 +240,15 @@ export class MatchingEngineService {
         buyerFee: isTakerBuyer ? takerFee : makerFee,
         sellerFee: isTakerBuyer ? makerFee : takerFee,
       });
-
+      this.logger.debug("trade", trade);
       await queryRunner.manager.save(trade);
 
       // Update orders
       takerOrder.filledQuantity = Number(takerOrder.filledQuantity) + tradeQuantity;
+
       makerOrder.filledQuantity = Number(makerOrder.filledQuantity) + tradeQuantity;
+
+      console.log("takeOrder", { takerOrder }, "makerOrder", { makerOrder }, "orderBook", { orderBook });
 
       if (Number(takerOrder.filledQuantity) >= Number(takerOrder.quantity)) {
         takerOrder.status = OrderStatus.FILLED;
@@ -239,11 +263,13 @@ export class MatchingEngineService {
       } else {
         makerOrder.status = OrderStatus.PARTIALLY_FILLED;
       }
+      console.log("takeOrder", { takerOrder }, "makerOrder", { makerOrder }, "orderBook", { orderBook });
 
       await queryRunner.manager.save(Order, [takerOrder, makerOrder]);
 
       // Update user balances
       const buyer = await queryRunner.manager.findOne(User, { where: { id: buyOrder.userId } });
+
       const seller = await queryRunner.manager.findOne(User, { where: { id: sellOrder.userId } });
 
       if (!buyer || !seller) {

@@ -171,6 +171,11 @@ export class OrderBook {
   getMatchingOrder(side: OrderSide, price?: number): Order | undefined {
     this.logger.debug(`Finding matching order for ${side} side at price: ${price || "MARKET"}`);
     const oppositeSide = side === OrderSide.BUY ? this.sellSide : this.buySide;
+    //  this.logger.debug(`Opposite side: ${oppositeSide.keys().to}`);
+
+    oppositeSide?.forEach((priceLevel) => {
+      this.logger.debug(`Price level: ${priceLevel.price}, Total quantity: ${priceLevel.totalQuantity}`);
+    });
 
     if (oppositeSide.size === 0) {
       this.logger.debug("No orders on the opposite side");
@@ -178,7 +183,9 @@ export class OrderBook {
     }
 
     const bestPrice = Array.from(oppositeSide.keys())[0];
+    this.logger.debug(`Best price on opposite side: ${bestPrice}`);
     const priceLevel = oppositeSide.get(bestPrice);
+    this.logger.debug(`Price level: ${priceLevel?.price}, Total quantity: ${priceLevel?.totalQuantity}`);
 
     if (!priceLevel) {
       this.logger.warn(`Price level ${bestPrice} not found in ${side === OrderSide.BUY ? "sell" : "buy"} side`);
